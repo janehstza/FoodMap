@@ -1,0 +1,567 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>7-ELEVEN 友善食光｜門市與折扣商品地圖</title>
+    <meta name="description" content="7-11 友善食光商品介紹與地圖查詢。支援搜尋、分類、側邊欄篩選與地圖標記點擊查看折扣商品。">
+
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+
+    <style>
+        :root {
+            --bg: #0b1020;
+            --panel: #131a2e;
+            --panel-2: #10172a;
+            --text: #e8ecf3;
+            --muted: #9aa6bf;
+            --brand: #27c3a8;
+            --accent: #7aa2ff;
+            --danger: #ff7a7a;
+            --warning: #ffd166;
+            --border: #24314f;
+        }
+
+        * { box-sizing: border-box; }
+        html, body { height: 100%; }
+        body {
+            margin: 0;
+            background: radial-gradient(1200px 800px at 80% -10%, #14203a 0%, #0b1020 60%);
+            color: var(--text);
+            font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", "PingFang TC", "Hiragino Sans", "Microsoft JhengHei", Arial, sans-serif;
+        }
+
+        /* Header */
+        .header {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            padding: 16px 20px;
+            border-bottom: 1px solid var(--border);
+            background: linear-gradient(180deg, rgba(255,255,255,0.03), rgba(255,255,255,0));
+            backdrop-filter: blur(8px);
+            box-shadow: 0 8px 24px rgba(0,0,0,0.25);
+            position: sticky;
+            top: 0;
+            z-index: 10;
+        }
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-weight: 700;
+            letter-spacing: 0.2px;
+        }
+        .brand .dot { width: 10px; height: 10px; background: var(--brand); border-radius: 999px; box-shadow: 0 0 16px rgba(39,195,168,0.8); }
+        .header .search {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            background: var(--panel);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 8px 12px;
+        }
+        .header .search:focus-within { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(39,195,168,0.15); }
+        .header .search input {
+            flex: 1; border: none; outline: none; background: transparent; color: var(--text);
+        }
+        .view-toggle {
+            display: inline-flex;
+            background: var(--panel);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            overflow: hidden;
+        }
+        .view-toggle button {
+            background: transparent; color: var(--text);
+            padding: 8px 14px; border: 0; cursor: pointer;
+        }
+        .view-toggle button.active { background: linear-gradient(180deg, rgba(122,162,255,0.16), rgba(122,162,255,0.06)); color: var(--brand); box-shadow: inset 0 0 0 1px rgba(122,162,255,0.5); }
+
+        /* Layout */
+        .layout {
+            display: grid;
+            grid-template-columns: 300px 1fr;
+            gap: 18px;
+            padding: 18px 20px;
+        }
+        .sidebar {
+            background: rgba(19,26,46,0.68);
+            backdrop-filter: blur(8px);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 14px;
+            position: sticky;
+            top: 76px;
+            height: calc(100dvh - 100px);
+            overflow: auto;
+            box-shadow: 0 16px 48px rgba(0,0,0,0.35);
+        }
+        .section-title { font-size: 13px; color: var(--muted); margin: 10px 0 8px; }
+        .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+        .chip {
+            padding: 6px 10px; font-size: 13px; border-radius: 999px; border: 1px solid var(--border);
+            background: var(--panel-2); cursor: pointer; color: var(--text);
+            transition: transform .15s ease, box-shadow .2s ease, background .2s ease, color .2s ease, border-color .2s ease;
+        }
+        .chip:hover { transform: translateY(-1px); box-shadow: 0 10px 24px rgba(0,0,0,0.28); }
+        .chip.active { border-color: var(--brand); color: var(--brand); background: linear-gradient(180deg, rgba(39,195,168,0.16), rgba(39,195,168,0.06)); box-shadow: inset 0 0 0 2px rgba(39,195,168,0.18); }
+        .toggle { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+        .toggle input { width: 18px; height: 18px; }
+
+        .content {
+            min-height: calc(100dvh - 120px);
+            display: grid;
+            grid-template-rows: auto 1fr;
+            gap: 12px;
+        }
+        .info-bar {
+            display: flex; align-items: center; justify-content: space-between;
+            color: var(--muted); font-size: 13px;
+        }
+        .tabs { display: none; }
+
+        /* List view */
+        .list { display: grid; gap: 12px; }
+        .store-card {
+            background: var(--panel);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 12px;
+            box-shadow: 0 16px 40px rgba(0,0,0,0.28);
+            transition: transform .18s ease, box-shadow .18s ease;
+        }
+        .store-card:hover { transform: translateY(-2px); box-shadow: 0 22px 56px rgba(0,0,0,0.34); }
+        .store-header {
+            display: flex; align-items: center; justify-content: space-between; gap: 12px;
+        }
+        .store-title { font-weight: 700; }
+        .store-sub { color: var(--muted); font-size: 13px; }
+        .btn {
+            background: var(--panel-2);
+            border: 1px solid var(--border);
+            color: var(--text);
+            padding: 8px 12px; border-radius: 10px; cursor: pointer;
+            transition: transform .15s ease, box-shadow .2s ease, background .2s ease, color .2s ease, border-color .2s ease;
+        }
+        .btn:hover { transform: translateY(-1px); box-shadow: 0 12px 28px rgba(0,0,0,0.3); }
+        .btn.primary { border-color: var(--brand); color: var(--brand); box-shadow: inset 0 0 0 1px rgba(39,195,168,0.6); }
+        .items { display: grid; gap: 8px; margin-top: 10px; }
+        .item {
+            display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center;
+            background: linear-gradient(180deg, rgba(16,23,42,1), rgba(16,23,42,0.88));
+            border: 1px solid var(--border); border-radius: 10px; padding: 10px;
+            transition: border-color .2s ease, background .2s ease;
+        }
+        .item:hover { border-color: #2f3c5c; }
+        .badge { font-size: 12px; color: var(--brand); padding: 2px 6px; border-radius: 999px; background: linear-gradient(180deg, rgba(39,195,168,0.18), rgba(39,195,168,0.06)); box-shadow: inset 0 0 0 1px rgba(39,195,168,0.6), 0 0 14px rgba(39,195,168,0.22); }
+        .price { color: var(--muted); }
+        .price s { color: #b6c2db; opacity: .6; margin-right: 6px; }
+        .discount { color: var(--warning); font-weight: 700; margin-left: 8px; }
+
+        /* Map view */
+        #map { width: 100%; height: calc(100dvh - 180px); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 24px 60px rgba(0,0,0,0.35); }
+        .leaflet-popup-content-wrapper { background: #0f1628; color: var(--text); border: 1px solid var(--border); }
+        .leaflet-popup-tip { background: #0f1628; }
+
+        /* Scrollbar */
+        ::-webkit-scrollbar { width: 10px; height: 10px; }
+        ::-webkit-scrollbar-thumb { background: #24314f; border-radius: 8px; }
+        ::-webkit-scrollbar-thumb:hover { background: #2f3c5c; }
+
+        /* Responsive */
+        .sidebar-toggle { display: none; }
+        @media (max-width: 960px) {
+            .layout { grid-template-columns: 1fr; }
+            .sidebar { position: static; height: auto; }
+            .sidebar-toggle { display: inline-flex; margin-left: auto; }
+        }
+    </style>
+</head>
+<body>
+    <header class="header">
+        <div class="brand">
+            <span class="dot"></span>
+            <span>7-ELEVEN 友善食光</span>
+        </div>
+        <div class="search" role="search">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M21 21l-4.35-4.35" stroke="#9aa6bf" stroke-width="2" stroke-linecap="round"/><circle cx="11" cy="11" r="7" stroke="#9aa6bf" stroke-width="2"/></svg>
+            <input id="searchInput" type="search" placeholder="搜尋門市或商品名稱…" aria-label="搜尋門市或商品名稱">
+        </div>
+        <div class="view-toggle" role="tablist" aria-label="視圖切換">
+            <button id="btnViewMap" class="active" role="tab" aria-selected="true">地圖</button>
+            <button id="btnViewList" role="tab" aria-selected="false">列表</button>
+        </div>
+        <button id="btnSidebarToggle" class="btn sidebar-toggle">篩選</button>
+    </header>
+
+    <main class="layout">
+        <aside id="sidebar" class="sidebar" aria-label="篩選條件">
+            <div class="section-title">種類分類</div>
+            <div id="categoryChips" class="chips"></div>
+
+            <div class="toggle">
+                <input id="onlyDiscounted" type="checkbox">
+                <label for="onlyDiscounted">只顯示友善食光（有折扣）</label>
+            </div>
+
+            <div class="section-title">說明</div>
+            <div style="color: var(--muted); font-size: 13px; line-height: 1.6;">
+                本頁僅示意展示，使用前端假資料模擬。<br>
+                點擊地圖標記或列表中的門市，即可查看目前折扣商品。
+            </div>
+        </aside>
+
+        <section class="content">
+            <div class="info-bar">
+                <div><span id="resultCount">0</span> 門市符合條件</div>
+                <div class="tabs"><!-- 保留占位 --></div>
+            </div>
+
+            <div id="map" role="region" aria-label="門市地圖"></div>
+            <div id="list" class="list" style="display:none;"></div>
+        </section>
+    </main>
+
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+
+    <script>
+        // ========== Mock Data ==========
+        /**
+         * 分類列表（由資料集自動萃取）
+         */
+        const CATEGORIES = [
+            "飯糰", "麵包", "便當", "沙拉", "甜點", "飲料", "零食", "其他"
+        ];
+
+        /**
+         * 門市與商品假資料
+         */
+        const STORES = [
+            {
+                id: "tw-tpe-001",
+                name: "7-ELEVEN 市府門市",
+                address: "台北市信義區市府路45號",
+                lat: 25.037516, lng: 121.565123,
+                items: [
+                    { id: "i1", name: "鮪魚飯糰", category: "飯糰", price: 35, discountPercent: 30, discounted: true, stock: 5, expiresAt: "今日 22:00" },
+                    { id: "i2", name: "雞胸沙拉", category: "沙拉", price: 69, discountPercent: 40, discounted: true, stock: 2, expiresAt: "今日 21:30" },
+                    { id: "i3", name: "拿鐵咖啡", category: "飲料", price: 55, discounted: false, stock: 10 }
+                ]
+            },
+            {
+                id: "tw-tpe-002",
+                name: "7-ELEVEN 永春門市",
+                address: "台北市信義區松山路100號",
+                lat: 25.041912, lng: 121.577552,
+                items: [
+                    { id: "i4", name: "日式豬排便當", category: "便當", price: 89, discountPercent: 30, discounted: true, stock: 3, expiresAt: "今日 20:45" },
+                    { id: "i5", name: "可頌麵包", category: "麵包", price: 45, discountPercent: 20, discounted: true, stock: 6, expiresAt: "今日 23:00" },
+                    { id: "i6", name: "蘋果西打", category: "飲料", price: 25, discounted: false, stock: 12 }
+                ]
+            },
+            {
+                id: "tw-ntpc-001",
+                name: "7-ELEVEN 板車門市",
+                address: "新北市板橋區中山路一段200號",
+                lat: 25.01131, lng: 121.46289,
+                items: [
+                    { id: "i7", name: "蜂蜜蛋糕", category: "甜點", price: 39, discountPercent: 50, discounted: true, stock: 1, expiresAt: "今日 19:30" },
+                    { id: "i8", name: "玉米鮪魚三明治", category: "麵包", price: 49, discounted: false, stock: 4 },
+                    { id: "i9", name: "和風沙拉", category: "沙拉", price: 65, discountPercent: 30, discounted: true, stock: 2, expiresAt: "今日 21:10" }
+                ]
+            },
+            {
+                id: "tw-tpe-003",
+                name: "7-ELEVEN 國父館門市",
+                address: "台北市大安區信義路三段1號",
+                lat: 25.033884, lng: 121.543908,
+                items: [
+                    { id: "i10", name: "鮪魚飯糰", category: "飯糰", price: 35, discounted: false, stock: 7 },
+                    { id: "i11", name: "烤雞腿便當", category: "便當", price: 99, discountPercent: 40, discounted: true, stock: 1, expiresAt: "今日 20:20" }
+                ]
+            }
+        ];
+
+        // ========== State ==========
+        const state = {
+            query: "",
+            selectedCategories: new Set(), // 空集合代表全部類別
+            onlyDiscounted: false,
+            view: "map" // map | list
+        };
+
+        // ========== Helpers ==========
+        function containsIgnoreCase(haystack, needle) {
+            if (!needle) return true;
+            return String(haystack).toLowerCase().includes(String(needle).toLowerCase());
+        }
+
+        function formatPrice(n) {
+            return new Intl.NumberFormat("zh-Hant-TW", { style: "currency", currency: "TWD", maximumFractionDigits: 0 }).format(n);
+        }
+
+        function calcDiscounted(price, percent) {
+            if (!percent || percent <= 0) return price;
+            return Math.round(price * (1 - percent / 100));
+        }
+
+        function itemMatchesFilters(item, query) {
+            const categoryOk = state.selectedCategories.size === 0 || state.selectedCategories.has(item.category);
+            const discountedOk = !state.onlyDiscounted || item.discounted === true;
+            const textOk = containsIgnoreCase(item.name, query);
+            return categoryOk && discountedOk && textOk;
+        }
+
+        function storeHasAnyMatchingItem(store, query) {
+            return store.items.some(it => itemMatchesFilters(it, query));
+        }
+
+        function filterStores() {
+            const query = state.query.trim();
+            const result = [];
+            for (const store of STORES) {
+                const nameOrAddrOk = containsIgnoreCase(store.name, query) || containsIgnoreCase(store.address, query) || query === "";
+                if (!nameOrAddrOk && !storeHasAnyMatchingItem(store, query)) continue;
+                const hasMatchItem = storeHasAnyMatchingItem(store, query);
+                if (hasMatchItem) result.push(store);
+            }
+            return result;
+        }
+
+        function buildCategoryChips() {
+            const box = document.getElementById("categoryChips");
+            box.innerHTML = "";
+            const allChip = document.createElement("button");
+            allChip.className = "chip active";
+            allChip.textContent = "全部";
+            allChip.addEventListener("click", () => {
+                state.selectedCategories.clear();
+                refreshCategoriesUI();
+                render();
+            });
+            box.appendChild(allChip);
+            for (const cat of CATEGORIES) {
+                const chip = document.createElement("button");
+                chip.className = "chip";
+                chip.textContent = cat;
+                chip.dataset.cat = cat;
+                chip.addEventListener("click", () => {
+                    if (state.selectedCategories.has(cat)) state.selectedCategories.delete(cat); else state.selectedCategories.add(cat);
+                    refreshCategoriesUI();
+                    render();
+                });
+                box.appendChild(chip);
+            }
+        }
+
+        function refreshCategoriesUI() {
+            const chips = document.querySelectorAll("#categoryChips .chip");
+            const hasAny = state.selectedCategories.size > 0;
+            chips.forEach(ch => {
+                const cat = ch.dataset.cat;
+                if (!cat) {
+                    ch.classList.toggle("active", !hasAny);
+                } else {
+                    ch.classList.toggle("active", state.selectedCategories.has(cat));
+                }
+            });
+        }
+
+        // ========== Map ==========
+        let map, markersById = new Map();
+        function initMap() {
+            map = L.map('map', { zoomControl: true }).setView([25.036, 121.565], 12);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '© OpenStreetMap'
+            }).addTo(map);
+        }
+
+        function renderMarkers(stores) {
+            // clear
+            for (const m of markersById.values()) { m.remove(); }
+            markersById.clear();
+
+            for (const s of stores) {
+                const marker = L.marker([s.lat, s.lng]).addTo(map);
+                marker.bindPopup(buildPopupHTML(s));
+                marker.on('click', () => {
+                    // 同步高亮列表
+                    highlightStoreCard(s.id);
+                });
+                markersById.set(s.id, marker);
+            }
+
+            // fit bounds
+            if (stores.length > 0) {
+                const group = L.featureGroup([...markersById.values()]);
+                map.fitBounds(group.getBounds().pad(0.2));
+            }
+        }
+
+        function buildPopupHTML(store) {
+            const matchedItems = store.items.filter(it => itemMatchesFilters(it, state.query.trim()));
+            const list = matchedItems.slice(0, 5).map(it => {
+                const hasDiscount = !!it.discounted && it.discountPercent > 0;
+                const priceNow = calcDiscounted(it.price, it.discountPercent || 0);
+                return `<div class="item" style="grid-template-columns: 1fr auto;">
+                    <div>
+                        <div style="font-weight:700;">${it.name} ${hasDiscount ? `<span class=\"badge\">友善</span>` : ""}</div>
+                        <div style="color:var(--muted); font-size:12px;">${it.category}${hasDiscount && it.expiresAt ? ` · ${it.expiresAt}` : ""} · 庫存 ${it.stock ?? 0}</div>
+                    </div>
+                    <div class="price">${hasDiscount ? `<s>${formatPrice(it.price)}</s> <span class=\"discount\">${formatPrice(priceNow)} (-${it.discountPercent}%)</span>` : `${formatPrice(it.price)}`}</div>
+                </div>`;
+            }).join("");
+
+            return `<div>
+                <div style="font-weight:800; margin-bottom:6px;">${store.name}</div>
+                <div style="color:var(--muted); font-size:12px; margin-bottom:8px;">${store.address}</div>
+                <div style="display:grid; gap:6px;">${list || '<div style="color:var(--muted);">沒有符合條件的商品</div>'}</div>
+            </div>`;
+        }
+
+        // ========== List View ==========
+        function highlightStoreCard(storeId) {
+            document.querySelectorAll('.store-card').forEach(el => el.style.outline = 'none');
+            const el = document.querySelector(`.store-card[data-id="${storeId}"]`);
+            if (el) {
+                el.style.outline = '2px solid var(--brand)';
+                el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+        }
+
+        function renderList(stores) {
+            const listEl = document.getElementById('list');
+            listEl.innerHTML = "";
+            for (const s of stores) {
+                const card = document.createElement('div');
+                card.className = 'store-card';
+                card.dataset.id = s.id;
+
+                const header = document.createElement('div');
+                header.className = 'store-header';
+                header.innerHTML = `
+                    <div>
+                        <div class="store-title">${s.name}</div>
+                        <div class="store-sub">${s.address}</div>
+                    </div>
+                    <div style="display:flex; gap:8px;">
+                        <button class="btn" data-action="focusOnMap">在地圖上顯示</button>
+                    </div>
+                `;
+                card.appendChild(header);
+
+                const itemsWrap = document.createElement('div');
+                itemsWrap.className = 'items';
+                const matchedItems = s.items.filter(it => itemMatchesFilters(it, state.query.trim()));
+                for (const it of matchedItems) {
+                    const row = document.createElement('div');
+                    row.className = 'item';
+                    const hasDiscount = !!it.discounted && it.discountPercent > 0;
+                    const priceNow = calcDiscounted(it.price, it.discountPercent || 0);
+                    row.innerHTML = `
+                        <div>
+                            <div style="display:flex; align-items:center; gap:8px;">
+                                <span style="font-weight:700;">${it.name}</span>
+                                ${hasDiscount ? '<span class="badge">友善</span>' : ''}
+                            </div>
+                            <div class="store-sub">${it.category}${hasDiscount && it.expiresAt ? ` · ${it.expiresAt}` : ''} · 庫存 ${it.stock ?? 0}</div>
+                        </div>
+                        <div class="price">${hasDiscount ? `<s>${formatPrice(it.price)}</s> <span class="discount">${formatPrice(priceNow)} (-${it.discountPercent}%)</span>` : `${formatPrice(it.price)}`}</div>
+                    `;
+                    itemsWrap.appendChild(row);
+                }
+
+                if (matchedItems.length === 0) {
+                    const empty = document.createElement('div');
+                    empty.className = 'store-sub';
+                    empty.textContent = '沒有符合條件的商品';
+                    itemsWrap.appendChild(empty);
+                }
+
+                card.appendChild(itemsWrap);
+
+                card.addEventListener('click', (e) => {
+                    const btn = e.target.closest('button[data-action="focusOnMap"]');
+                    if (btn) {
+                        state.view = 'map';
+                        updateViewTabs();
+                        const marker = markersById.get(s.id);
+                        if (marker) {
+                            map.setView(marker.getLatLng(), Math.max(map.getZoom(), 14), { animate: true });
+                            marker.openPopup();
+                        }
+                        highlightStoreCard(s.id);
+                    }
+                });
+
+                listEl.appendChild(card);
+            }
+        }
+
+        // ========== Rendering ==========
+        function updateResultCount(n) {
+            document.getElementById('resultCount').textContent = String(n);
+        }
+
+        function updateViewTabs() {
+            const btnMap = document.getElementById('btnViewMap');
+            const btnList = document.getElementById('btnViewList');
+            btnMap.classList.toggle('active', state.view === 'map');
+            btnList.classList.toggle('active', state.view === 'list');
+            document.getElementById('map').style.display = state.view === 'map' ? '' : 'none';
+            document.getElementById('list').style.display = state.view === 'list' ? '' : 'none';
+        }
+
+        function render() {
+            const stores = filterStores();
+            updateResultCount(stores.length);
+            if (state.view === 'map') renderMarkers(stores);
+            if (state.view === 'list') renderList(stores);
+        }
+
+        // ========== Events ==========
+        function wireEvents() {
+            document.getElementById('searchInput').addEventListener('input', (e) => {
+                state.query = e.target.value || '';
+                render();
+            });
+
+            document.getElementById('onlyDiscounted').addEventListener('change', (e) => {
+                state.onlyDiscounted = !!e.target.checked;
+                render();
+            });
+
+            document.getElementById('btnViewMap').addEventListener('click', () => {
+                state.view = 'map';
+                updateViewTabs();
+                render();
+            });
+            document.getElementById('btnViewList').addEventListener('click', () => {
+                state.view = 'list';
+                updateViewTabs();
+                render();
+            });
+
+            const sidebar = document.getElementById('sidebar');
+            document.getElementById('btnSidebarToggle').addEventListener('click', () => {
+                const isHidden = sidebar.style.display === 'none';
+                sidebar.style.display = isHidden ? '' : 'none';
+            });
+        }
+
+        // ========== Boot ==========
+        buildCategoryChips();
+        refreshCategoriesUI();
+        initMap();
+        wireEvents();
+        render();
+    </script>
+</body>
+</html>
+
+
